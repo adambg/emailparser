@@ -85,6 +85,37 @@ func lineContaining(s, sub string) string {
 	return ""
 }
 
+func TestParseKeepsEarlierMessages(t *testing.T) {
+	first := Parse([]byte("Subject: one\r\nContent-Type: text/plain\r\n\r\nFirst body"))
+	second := Parse([]byte("Subject: two\r\n" +
+		"Content-Type: multipart/mixed; boundary=outer\r\n\r\n" +
+		"--outer\r\nContent-Type: multipart/alternative; boundary=inner\r\n\r\n" +
+		"--inner\r\nContent-Type: text/plain\r\n\r\nSecond body\r\n" +
+		"--inner--\r\n--outer--\r\n"))
+	if bad := Parse([]byte("invalid header")); bad.Error == "" {
+		t.Fatal("expected a parse error")
+	}
+
+	if first.Error != "" || first.Subject != "one" || first.BodyText != "First body" {
+		t.Errorf("first message changed: %+v", first)
+	}
+	if second.Error != "" || second.Subject != "two" || second.BodyText != "Second body" {
+		t.Errorf("multipart message changed: %+v", second)
+	}
+}
+
+func TestParseConcurrent(t *testing.T) {
+	for _, subject := range []string{"one", "two", "three"} {
+		t.Run(subject, func(t *testing.T) {
+			t.Parallel()
+			msg := Parse([]byte("Subject: " + subject + "\r\nContent-Type: text/plain\r\n\r\nBody " + subject))
+			if msg.Error != "" || msg.Subject != subject || msg.BodyText != "Body "+subject {
+				t.Errorf("unexpected message for %q: %+v", subject, msg)
+			}
+		})
+	}
+}
+
 func TestError(t *testing.T) {
 	// var emlObject email
 	emlObject := Parse([]byte("some string that does not represent raw email"))

@@ -39,13 +39,9 @@ type Email struct {
 	Error       string        `json:"_"`
 }
 
-var eml Email
-
-// Read a MIME multipart email from stdio and explode its MIME parts into
-// separated files, one for each part.
+// Parse reads a raw MIME message into a new Email on each call.
 func Parse(inp []byte) *Email {
-	// Reset the global email struct
-	eml = Email{}
+	var eml Email
 
 	reader := bytes.NewReader(inp)
 	m, err := mail.ReadMessage(reader)
@@ -86,10 +82,10 @@ func Parse(inp []byte) *Email {
 
 	if strings.HasPrefix(mediaType, "multipart/") {
 		// Handle multipart MIME messages
-		parsePart(m.Body, params["boundary"], 1)
+		eml.parsePart(m.Body, params["boundary"], 1)
 	} else {
 		// Handle single-part MIME messages
-		handleSinglePart(m.Body, mediaType, m.Header)
+		eml.handleSinglePart(m.Body, mediaType, m.Header)
 	}
 
 	// ONLY extract from HTML if text/plain was not found
@@ -484,7 +480,7 @@ func buildFileName(part *multipart.Part, radix string, index int) (filename stri
 }
 
 // WitePart decodes the data of MIME part and writes it to the file filename.
-func writePart(part *multipart.Part, filename string, mediaType string) {
+func (eml *Email) writePart(part *multipart.Part, filename string, mediaType string) {
 
 	// Read the data for this MIME part
 	part_data, err := io.ReadAll(part)
@@ -561,7 +557,7 @@ func writePart(part *multipart.Part, filename string, mediaType string) {
 // file extension. Index is incremented at each recursive level and is used in
 // building the filename where the part is written, as to ensure all filenames
 // are distinct.
-func parsePart(mime_data io.Reader, boundary string, index int) {
+func (eml *Email) parsePart(mime_data io.Reader, boundary string, index int) {
 
 	// Instantiate a new io.Reader dedicated to MIME multipart parsing
 	// using multipart.NewReader()
@@ -586,10 +582,10 @@ func parsePart(mime_data io.Reader, boundary string, index int) {
 		mediaType, params, err := mime.ParseMediaType(new_part.Header.Get("Content-Type"))
 
 		if err == nil && strings.HasPrefix(mediaType, "multipart/") {
-			parsePart(new_part, params["boundary"], index+1)
+			eml.parsePart(new_part, params["boundary"], index+1)
 		} else {
 			filename := buildFileName(new_part, boundary, 1)
-			writePart(new_part, filename, mediaType)
+			eml.writePart(new_part, filename, mediaType)
 		}
 	}
 }
@@ -644,7 +640,7 @@ func isLikelyBase64(data []byte) bool {
 	return float64(printableCount)/float64(len(decoded)) > 0.8
 }
 
-func handleSinglePart(body io.Reader, mediaType string, header mail.Header) {
+func (eml *Email) handleSinglePart(body io.Reader, mediaType string, header mail.Header) {
 	// Read the entire body
 	bodyData, err := io.ReadAll(body)
 	if err != nil {
